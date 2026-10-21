@@ -4,6 +4,17 @@ RAG system over SEC 8-K earnings-release filings that retrieves grounded excerpt
 
 **Live demo:** [shreyask06.github.io/EarningsWhisper](https://shreyask06.github.io/EarningsWhisper/)
 
+## At a glance
+
+| | |
+|---|---|
+| **Corpus** | 20 tickers x up to 4 quarters: 75 8-K filings, 2,079 chunks |
+| **Retrieval** | Cross-encoder reranking reaches Recall@5 **0.638** (MRR 0.477) on a 47-question hand-labeled golden set, versus 0.447 for dense-only |
+| **Generation** | Structured bullish / bearish / neutral signals with enforced citations, checked by an LLM faithfulness judge (3 of 3 live-verified signals fully supported; n=3) |
+| **Backtest** | 75 signals, 64 directional: 48.44% hit rate, consistent with chance. Reported as an honest null result |
+| **Engineering rigor** | Evaluation harness, a lookahead-bias-safe backtest scorer, and a documented aggregation bug caught and fixed |
+| **Stack** | Python, Qdrant, `bge-small-en-v1.5`, FastAPI, React, Firebase |
+
 GitHub Pages only serves static files, so the deployed page can't host the Python backend or the local Qdrant index -- it's the UI alone. Browsing tickers and Google sign-in work immediately; chat (grounded Q&A and directional calls) needs the backend running locally while you have the deployed page open (`uvicorn api.main:app --reload --port 8000` -- see "Running it" below). Sign-in and per-ticker chat history are backed by Firebase directly from the browser, so those work against the deployed page regardless of whether the backend is up.
 
 ## Why should this text predict price movement better than chance?
