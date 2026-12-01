@@ -57,6 +57,35 @@ Two things happened, and they're distinct effects: expanding the golden set from
 
 The first run of the expanded-corpus backtest printed a **1.56% hit rate (1 of 64)** -- a number so far from 50% that it demanded investigation rather than being reported as-is. The cause: `src/backtest/score_signals.py` computed `r > 0` on a `numpy.float64` return, which produces a `numpy.bool_`. `numpy.bool_` addition is *logical OR*, not integer addition. The `hit` column mixes these values with `None` for neutral signals (forcing pandas to store the column as `object` dtype), and `pandas.Series.mean()` on an object-dtype column reduces via Python's `+` -- so N `numpy.bool_` values silently collapsed via OR into a single `True`/`False` before dividing by N, instead of counting hits. The fix (casting `hit` to a native Python `bool` at construction, `src/backtest/score_signals.py`) is one line; the regression test (`tests/backtest/test_score_signals.py`) uses `numpy.float64` returns specifically, because the existing test's plain-float mock never exercised the failure mode. This is left in the README deliberately: a pipeline can retrieve correctly, generate correctly, and still report a nonsense headline metric from an aggregation bug three lines from the finish line -- worth remembering before trusting any single number without spot-checking the arithmetic behind it.
 
+## Multi-agent debate pipeline
+
+`src/agents/` splits signal generation into five cooperating agents. `run_debate(ticker, quarter)` is a drop-in alternative to `generate_signal()`.
+
+| Agent | Job |
+|---|---|
+| Retriever | LLM-expands the fixed context queries per ticker, reranks each, dedups |
+| Bull / Bear | Build the strongest honest case for each side, quote verbatim spans, then rebut each other |
+| Skeptic | Deterministically checks every quote exists in its cited chunk, then an LLM checks the quote supports the thesis; failed claims are dropped |
+| Arbiter | Sees only verified evidence plus each side's verification rate, emits the final `Signal`; cannot cite anything unverified |
+
+Each agent can run on a different backend (`AGENT_BULL_BACKEND=claude`, etc.; see `.env.example`). Backends: `gemini`, `claude`.
+
+**Does multi-agent help? Not on this data.** `python scripts/compare_pipelines.py` runs the single-LLM and debate pipelines on the same 75 filings (all on Claude Haiku 5.5, low effort, about $2 in total) and writes `docs/multi_agent_comparison.md`. Use `--limit 3 --judge-n 2` for a cheap smoke run.
+
+| | single LLM | 5-agent debate |
+|---|---|---|
+| Backtest hit rate (directional signals) | 48.8% (41) | 52.8% (36) |
+| Faithfulness (LLM judge, ~10 filings) | 0.98 | 0.87 |
+| Seconds per filing | 10.8 | 66.6 |
+| Retrieval Recall@5 / MRR (47 golden questions) | 0.638 / 0.477 | 0.596 / 0.408 |
+
+- The hit-rate gap is noise: the two pipelines disagreed on 1 of 28 comparable scored filings (sign test p = 1.0), and both sit at chance (README baseline 48.44%).
+- Debate is less faithful. Part of the gap was the arbiter narrating the debate ("the bear concedes...") in text the judge cannot verify against the filing; telling it not to raised faithfulness from 0.81 to 0.87, not to parity.
+- The LLM query-expansion retriever loses to plain cross-encoder reranking, even with the original question weighted double in the rank fusion.
+- Debate costs about 6x the time and about 7 LLM calls per filing. Small n and a weak model: a stronger arbiter is untested.
+
+A hard spend cap (`ANTHROPIC_BUDGET_USD`, default $4, persisted in `data/budget.json`) stops any run before it overspends.
+
 ## Architecture
 
 ```

@@ -35,9 +35,15 @@ def score_claims(claims: list[dict]) -> float:
 def judge(reasoning: str, chunks: list[dict]):
     excerpts = "\n\n".join(f"[{c['chunk_id']}] {c['text']}" for c in chunks)
     client = get_client()
-    text = client.text_call(
-        JUDGE_SYSTEM, f"EXCERPTS:\n{excerpts}\n\nREASONING:\n{reasoning}"
-    ).strip()
-    text = text.removeprefix("```json").removesuffix("```").strip()
-    claims = json.loads(text)["claims"]
-    return score_claims(claims), claims
+    last_err = None
+    for _ in range(3):  # the judge occasionally emits malformed JSON; retry
+        text = client.text_call(
+            JUDGE_SYSTEM, f"EXCERPTS:\n{excerpts}\n\nREASONING:\n{reasoning}"
+        ).strip()
+        text = text.removeprefix("```json").removesuffix("```").strip()
+        try:
+            claims = json.loads(text)["claims"]
+            return score_claims(claims), claims
+        except (json.JSONDecodeError, KeyError, TypeError) as e:
+            last_err = e
+    raise last_err
