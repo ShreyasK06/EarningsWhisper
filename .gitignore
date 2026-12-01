@@ -15,3 +15,7 @@ venv/
 src/eval/metrics.db
 data/golden/candidates.jsonl
 .claude-flow/
+
+# multi-agent comparison: spend ledger and per-run signal cache
+data/budget.json
+data/processed/compare/
