@@ -162,9 +162,102 @@ class GeminiClient(LLMClient):
         return _extract_text(response)
 
 
-def get_client() -> LLMClient:
+STRUCTURED_TOOL_NAME = "emit_result"
+CLAUDE_MAX_TOKENS = 8192  # 4096 truncated ~7% of debate calls (stop_reason=max_tokens)
+
+
+class ClaudeClient(LLMClient):
+    """Uses the `anthropic` SDK. Structured output is via forced tool use."""
+
+    def __init__(self, model=None, api_key=None):
+        import anthropic
+        import config
+        from src.generation.budget import BudgetGuard
+
+        self.client = anthropic.Anthropic(
+            api_key=api_key or config.ANTHROPIC_API_KEY,
+            timeout=REQUEST_TIMEOUT_MS / 1000,
+            max_retries=0,  # retries are handled in _create_with_retry
+        )
+        self.model_name = model or config.CLAUDE_MODEL
+        self.effort = config.CLAUDE_EFFORT
+        self.budget = BudgetGuard(config.DATA_DIR / "budget.json", config.ANTHROPIC_BUDGET_USD)
+
+    def _create_with_retry(self, **kwargs):
+        """Retry transient failures (connection errors, timeouts, 5xx, 429)
+        with bounded exponential backoff. Any other error propagates
+        immediately. Every attempt is checked against, and recorded in, the
+        spend cap (BudgetExceeded stops the run)."""
+        import anthropic
+
+        attempts = 0
+        while True:
+            self.budget.check()
+            try:
+                response = self.client.messages.create(
+                    model=self.model_name,
+                    max_tokens=CLAUDE_MAX_TOKENS,
+                    output_config={"effort": self.effort},
+                    **kwargs,
+                )
+                usage = getattr(response, "usage", None)
+                if usage is not None:
+                    self.budget.record(
+                        self.model_name,
+                        getattr(usage, "input_tokens", 0) or 0,
+                        getattr(usage, "output_tokens", 0) or 0,
+                    )
+                return response
+            except (
+                anthropic.APIConnectionError,
+                anthropic.APITimeoutError,
+                anthropic.InternalServerError,
+                anthropic.RateLimitError,
+            ):
+                if attempts >= MAX_RETRIES:
+                    raise
+                time.sleep(RETRY_BACKOFF_SECONDS * (2**attempts))
+                attempts += 1
+
+    def structured_call(self, system, user, schema):
+        # Forced tool_choice ("tool"/"any") is a 400 on Sonnet 5.5 / Opus 5.5,
+        # so use auto plus an explicit instruction; callers re-validate the
+        # result against their pydantic schema and retry anyway.
+        response = self._create_with_retry(
+            system=f"{system}\n\nReturn your answer by calling the `{STRUCTURED_TOOL_NAME}` tool exactly once.",
+            messages=[{"role": "user", "content": user}],
+            tools=[
+                {
+                    "name": STRUCTURED_TOOL_NAME,
+                    "description": "Return the result in the required structure.",
+                    "input_schema": flatten_schema(schema),
+                }
+            ],
+            tool_choice={"type": "auto"},
+        )
+        for block in response.content:
+            if getattr(block, "type", None) == "tool_use":
+                return block.input
+        raise BlockedResponseError(
+            f"Claude returned no tool_use block (stop_reason={getattr(response, 'stop_reason', None)})"
+        )
+
+    def text_call(self, system, user):
+        response = self._create_with_retry(
+            system=system, messages=[{"role": "user", "content": user}]
+        )
+        return "".join(
+            block.text for block in response.content if getattr(block, "type", None) == "text"
+        )
+
+
+def get_client(backend: str | None = None) -> LLMClient:
     from config import LLM_BACKEND
 
-    if LLM_BACKEND == "gemini":
+    backend = backend or LLM_BACKEND
+    if backend == "gemini":
         return GeminiClient()
-    raise ValueError(f"unknown LLM_BACKEND: {LLM_BACKEND}")
+    if backend == "claude" or backend.startswith("claude:"):
+        # "claude:claude-sonnet-5-5" picks a model for just this agent
+        return ClaudeClient(model=backend.partition(":")[2] or None)
+    raise ValueError(f"unknown LLM_BACKEND: {backend}")

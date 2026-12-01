@@ -11,6 +11,33 @@ load_dotenv(ROOT / ".env")
 LLM_BACKEND = os.environ.get("LLM_BACKEND", "gemini")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite")
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+# Haiku 5.5 is ~20x cheaper than Sonnet 5.5 per token; stretch the credit with it
+# and spend on a bigger model only where an agent opts in (see AGENT_*_BACKEND).
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL") or "claude-haiku-5-5"  # empty value falls back too
+CLAUDE_EFFORT = os.environ.get("CLAUDE_EFFORT") or "low"  # thinking depth = output tokens = money
+# Hard cap on cumulative Claude spend. Set below the real credit so estimation
+# error can't overrun it; 0 disables the cap.
+ANTHROPIC_BUDGET_USD = float(os.environ.get("ANTHROPIC_BUDGET_USD") or "4.0")
+
+AGENT_NAMES = ("retriever", "bull", "bear", "skeptic", "arbiter")
+
+
+def _agent_backends(env) -> dict[str, str]:
+    """Per-agent LLM backend overrides from AGENT_<NAME>_BACKEND env vars.
+
+    Only agents whose variable is set and non-empty are included; the rest
+    fall back to LLM_BACKEND.
+    """
+    backends = {}
+    for name in AGENT_NAMES:
+        value = (env.get(f"AGENT_{name.upper()}_BACKEND") or "").strip()
+        if value:
+            backends[name] = value
+    return backends
+
+
+AGENT_BACKENDS = _agent_backends(os.environ)
 
 TICKERS = [
     "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL",
