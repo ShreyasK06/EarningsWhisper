@@ -275,3 +275,20 @@
     transition: none;
   }
 }
+
+/* ---- direct answer on a signal card ---- */
+
+.signal-card__direct {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+  padding: var(--s-3);
+  border-left: 3px solid var(--accent);
+  background: var(--accent-wash);
+}
+
+.signal-card__direct p {
+  margin: 0;
+  color: var(--ink-0);
+  white-space: pre-wrap;
+}

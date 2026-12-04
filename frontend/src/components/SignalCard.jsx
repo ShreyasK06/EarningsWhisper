@@ -36,6 +36,7 @@ export default function SignalCard({
   signal,
   panel,
   panelSource,
+  directAnswer,
   onOpenEvidence,
   evidence,
   isWideViewport,
@@ -90,6 +91,15 @@ export default function SignalCard({
 
       <ConfidenceMeter value={confidence} direction={direction} />
 
+      {directAnswer && (
+        <div className="signal-card__direct">
+          <span className="signal-card__evidence-label t-meta">ANSWER TO YOUR QUESTION</span>
+          <p className="t-body-sm">{directAnswer.text}</p>
+        </div>
+      )}
+
+      {panel && <DebateLog panel={panel} source={panelSource} />}
+
       <div className="signal-card__reasoning">
         {paragraphs.length > 0 ? (
           paragraphs.map((p, i) => <p key={i}>{p}</p>)
@@ -117,7 +127,7 @@ export default function SignalCard({
                 evidence.origin === "signal" &&
                 evidence.chunkId === chunkId;
               return (
-                <div className="signal-card__evidence-item" key={chunkId !== "—" ? chunkId : i}>
+                <div className="signal-card__evidence-item" key={`${chunkId}-${i}`}>
                   <EvidenceRow
                     index={i + 1}
                     section={claim?.section ?? null}
@@ -143,8 +153,6 @@ export default function SignalCard({
           <p className="signal-card__evidence-empty t-body-sm">—</p>
         )}
       </div>
-
-      {panel && <DebateLog panel={panel} source={panelSource} />}
 
       <div className="signal-card__footer t-micro">MODEL OUTPUT · NOT INVESTMENT ADVICE</div>
     </div>
