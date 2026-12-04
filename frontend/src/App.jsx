@@ -58,6 +58,23 @@ export default function App() {
   const [evidence, setEvidence] = useState(null);
   const [announce, setAnnounce] = useState("");
   const [booted, setBooted] = useState(false);
+  // Agent-panel mode: decision-type asks run the multi-agent panel and show
+  // its debate log. Normal questions always use the single agent.
+  const [panelMode, setPanelMode] = useState(() => {
+    try {
+      return localStorage.getItem("ew.panelMode") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const handlePanelMode = useCallback((on) => {
+    setPanelMode(on);
+    try {
+      localStorage.setItem("ew.panelMode", on ? "1" : "0");
+    } catch {
+      /* storage unavailable: the toggle still works for this session */
+    }
+  }, []);
   const isWideViewport = useMediaQuery(WIDE_VIEWPORT_QUERY);
   const { user, signInWithGoogle, signOut } = useAuth();
 
@@ -170,7 +187,7 @@ export default function App() {
       setEntries((prev) => [...prev, userEntry, pendingEntry]);
       setPending(true);
 
-      sendMessage(sessionId, ticker, text)
+      sendMessage(sessionId, ticker, text, undefined, panelMode ? "multi" : "single")
         .then((reply) => {
           setSessionId(reply?.session_id ?? null);
           setStatus("online");
@@ -202,7 +219,7 @@ export default function App() {
           setPending(false);
         });
     },
-    [ticker, pending, sessionId, user],
+    [ticker, pending, sessionId, user, panelMode],
   );
 
   const handleRetry = useCallback(
@@ -274,7 +291,14 @@ export default function App() {
           </div>
         }
         composer={
-          <Composer onSend={handleSend} disabled={!ticker || pending} loading={pending} ticker={ticker} />
+          <Composer
+            onSend={handleSend}
+            disabled={!ticker || pending}
+            loading={pending}
+            ticker={ticker}
+            panelMode={panelMode}
+            onPanelModeChange={handlePanelMode}
+          />
         }
         evidencePanel={
           // >=1180px: a single drawer instance lives in AppShell's third grid

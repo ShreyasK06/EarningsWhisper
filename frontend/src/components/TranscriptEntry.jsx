@@ -86,6 +86,8 @@ function AssistantBody({ entry, onOpenEvidence, evidence, isWideViewport, onClos
     return (
       <SignalCard
         signal={payload.signal}
+        panel={payload.panel}
+        panelSource={payload.panel_source}
         onOpenEvidence={onOpenEvidence}
         evidence={evidence}
         isWideViewport={isWideViewport}

@@ -86,6 +86,21 @@ Each agent can run on a different backend (`AGENT_BULL_BACKEND=claude`, etc.; se
 
 A hard spend cap (`ANTHROPIC_BUDGET_USD`, default $4, persisted in `data/budget.json`) stops any run before it overspends.
 
+### Agent panel mode (demo layer, not an accuracy claim)
+
+The chat has an **AGENT PANEL FOR DECISIONS** toggle. With it on, decision-type asks ("should I buy?") run `run_panel()` instead of the single agent, and the signal card gets an **Explain more** button that opens the full debate log. Normal questions always use the single agent.
+
+| Agent | Job |
+|---|---|
+| Optimist / Pessimist | The bull and bear analysts, argued from the same excerpts, with rebuttals |
+| Market expert | Reads price data from **before** the filing (trailing returns, 52-week range, volatility, the stock's reaction to its previous earnings) and judges what is already priced in |
+| Skeptic | Checks every quote from all three against the filing; rejected quotes never reach the supervisor |
+| Supervisor | The arbiter: decides from verified evidence only |
+
+- **No lookahead.** `src/agents/market_data.py` uses only daily bars dated strictly before the filing date; tests poison every later bar and assert nothing changes. Contexts are computed offline (`scripts/build_price_context.py` -> `data/price_context.json`), so the backend never calls yfinance at request time.
+- **Instant for the latest quarter.** `scripts/precompute_panels.py` runs the panel once per ticker's latest quarter and saves the signal and log to `data/panels.json`. Those answers are free and instant. Other cases run live (about a minute) behind a stricter limit (5 per IP per hour, `RATE_LIMIT_PANEL_PER_IP`), and a failed panel falls back to the single agent.
+- **Honest framing.** The panel is an explanation of the reasoning, and the UI says so. The 75-filing evaluation above covers the two-analyst debate; the three-analyst panel has not been measured, and there is no reason to expect it to beat the single model.
+
 ## Architecture
 
 ```
