@@ -32,6 +32,9 @@ COPY data/processed/ data/processed/
 COPY data/price_context.json data/panels.json data/
 
 # Hugging Face Spaces routes traffic to port 7860 by default.
+# The models are baked into the image above. Without these, every cold start
+# first tries to reach the Hugging Face Hub (and gets rate-limited from shared IPs).
+ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 ENV PORT=7860
 EXPOSE 7860
 
