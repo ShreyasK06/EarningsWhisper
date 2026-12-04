@@ -12,11 +12,14 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import config
+from api.guards import (
+    MAX_MESSAGE_CHARS, MAX_SESSIONS, BoundedCache, RateLimited, RateLimiter, client_ip,
+)
 from config import TICKERS
 from src.generation.generate import generate_signal
 from src.generation.llm_client import get_client
@@ -35,7 +38,9 @@ app.add_middleware(
 )
 
 client = get_client()
-sessions: dict[str, list[dict]] = {}  # session_id -> message history, in-memory for v1
+sessions: dict[str, list[dict]] = {}  # session_id -> message history, in-memory, capped at MAX_SESSIONS
+limiter = RateLimiter()
+reply_cache = BoundedCache()  # (ticker, normalized message) -> reply, so repeats cost nothing
 
 
 class ChatRequest(BaseModel):
@@ -91,14 +96,29 @@ def latest_fiscal_quarter(ticker: str) -> str | None:
 
 
 @app.post("/chat")
-def chat(req: ChatRequest):
+def chat(req: ChatRequest, request: Request):
+    if req.ticker not in TICKERS:
+        raise HTTPException(status_code=400, detail=f"Unknown ticker: {req.ticker}")
+    if not req.message.strip() or len(req.message) > MAX_MESSAGE_CHARS:
+        raise HTTPException(status_code=400, detail=f"Message must be 1-{MAX_MESSAGE_CHARS} characters.")
+
+    cache_key = (req.ticker, " ".join(req.message.lower().split()))
+    cached = reply_cache.get(cache_key)
+    if cached is None:  # only uncached requests can spend API credit
+        try:
+            limiter.check(client_ip(request.headers, request.client.host if request.client else None))
+        except RateLimited as e:
+            raise HTTPException(status_code=429, detail=str(e), headers={"Retry-After": str(e.retry_after)})
+
     session_id = req.session_id or str(uuid.uuid4())
+    if session_id not in sessions and len(sessions) >= MAX_SESSIONS:
+        sessions.pop(next(iter(sessions)))  # drop the oldest session
     history = sessions.setdefault(session_id, [])
     history.append({"role": "user", "content": req.message})
 
-    kind = route(req.message)
-
-    if kind == "directional":
+    if cached is not None:
+        reply = {**cached, "session_id": session_id}
+    elif route(req.message) == "directional":
         signal, _chunks = generate_signal(req.ticker, fiscal_quarter=latest_fiscal_quarter(req.ticker))
         reply = {
             "type": "signal",
@@ -120,6 +140,8 @@ def chat(req: ChatRequest):
             "citations": [{"chunk_id": h["chunk_id"], "section": h["section"]} for h in hits],
         }
 
+    if cached is None:
+        reply_cache.put(cache_key, {k: v for k, v in reply.items() if k != "session_id"})
     history.append({"role": "assistant", "content": reply})
     return reply
 
