@@ -13,7 +13,7 @@ import { API_HOST } from "../api.js";
 const STATUS_COPY = {
   online: "API ONLINE",
   offline: "API OFFLINE",
-  connecting: "CONNECTING…",
+  connecting: "WAKING THE SERVER…",
 };
 
 export default function SideRail({
@@ -161,6 +161,11 @@ export default function SideRail({
           <span className="rail__status-label t-micro">{STATUS_COPY[status]}</span>
         </div>
         <div className="rail__status-host t-micro">{API_HOST}</div>
+        {status === "connecting" && (
+          <div className="rail__status-host t-micro" role="status">
+            Idle servers sleep. The first load can take up to a minute or two.
+          </div>
+        )}
         {status === "offline" && (
           <button type="button" className="rail__retry t-micro" onClick={onRetryConnect}>
             Retry

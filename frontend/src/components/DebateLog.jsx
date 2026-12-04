@@ -87,7 +87,9 @@ function Analyst({ agent }) {
 }
 
 export default function DebateLog({ panel, source }) {
-  const [open, setOpen] = useState(false);
+  // Open by default: the panel is the point of this mode, so it should be the
+  // first thing a reader sees, not something to hunt for.
+  const [open, setOpen] = useState(true);
   if (!panel) return null;
 
   const market = panel.market;

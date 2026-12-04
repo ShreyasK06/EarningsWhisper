@@ -47,6 +47,19 @@ function summarizeReply(reply) {
   return "Response received";
 }
 
+// With the agent panel on, say so whenever a reply did not use it, so the
+// toggle never silently does nothing.
+function panelNotice(reply, panelOn) {
+  if (!panelOn || !reply) return null;
+  if (reply.type === "answer") {
+    return "agent panel is on, but this was a lookup question · the panel runs on decision questions (buy / sell / outlook)";
+  }
+  if (reply.type === "signal" && !reply.panel) {
+    return "agent panel was unavailable for this run · showing the single-agent signal";
+  }
+  return null;
+}
+
 export default function App() {
   const [tickers, setTickers] = useState([]);
   const [tickersAreCached, setTickersAreCached] = useState(false);
@@ -196,6 +209,13 @@ export default function App() {
             prev.map((entry) => (entry.id === pendingId ? assistantEntry : entry)),
           );
           setAnnounce(summarizeReply(reply));
+          const note = panelNotice(reply, panelMode);
+          if (note) {
+            setEntries((prev) => [
+              ...prev,
+              { id: crypto.randomUUID(), role: "notice", at: Date.now(), message: note },
+            ]);
+          }
           if (user) {
             saveMessage(user.uid, ticker, userEntry);
             saveMessage(user.uid, ticker, assistantEntry);

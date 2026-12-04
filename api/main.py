@@ -6,6 +6,7 @@ or a directional call (the structured signal-generation pipeline).
 import json
 import sys
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -30,7 +31,18 @@ from src.generation.llm_client import get_client
 from src.ingestion.chunk import calendar_quarter
 from src.retrieval.rerank import reranked_search
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Load the embedding model, reranker and BM25 index before serving, so the first
+    # real request is not also paying for the model load (a cold start was ~70s).
+    try:
+        reranked_search("warm up", k=1, ticker=TICKERS[0])
+    except Exception:
+        pass  # never block startup on warm-up; the first request will load them instead
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -56,19 +68,22 @@ class ChatRequest(BaseModel):
 
 
 ROUTER_PROMPT = """Classify the user's message as exactly one word:
-"directional" — ONLY a generic ask for a buy/sell take, outlook, signal or
-  prediction on the stock, with no specific event, topic or condition attached
-  ("should I buy this?", "what's the outlook?", "is it bullish?")
-"question" — everything else. That includes any message that names a specific
-  event, news item, topic or condition ("what will happen after the hearings?",
-  "is it a buy given the tariff refund?", "how will rates affect it?"), and any
-  ask for what was said, why, details or comparisons: those need a direct
-  answer to the specific thing asked, not a generic signal.
+"directional" — a generic ask for a buy/sell take, outlook, signal or prediction
+  on the stock, with no specific event, topic or condition attached
+  ("should I buy this?", "is AAPL worth buying after this print?", "what's the
+  outlook?", "is it bullish?"). "After this print / this report / earnings" is
+  generic and still counts as directional.
+"mixed" — asks whether to buy/sell or where the stock is heading AND ties that to
+  a specific outside event, news item, topic or condition ("should I buy NVDA
+  after the recent hearings?", "what happens to the stock if rates rise?",
+  "is it a buy given the tariff refund?"). It needs both a direct answer about
+  that specific thing and a view on direction.
+"question" — everything else: asking what was said, why, details, comparisons,
+  or about a specific topic with no buy/sell/direction ask.
 Respond with only the single word."""
 
-# A generic buy/sell ask is short. Longer messages usually carry a specific
-# premise ("...after the recent hearings"), so they go to the model router.
-FAST_PATH_MAX_WORDS = 8
+# Only very short generic asks skip the model router ("should I buy this?").
+FAST_PATH_MAX_WORDS = 5
 
 QA_SYSTEM = """You answer questions about one company's earnings filings (press releases and
 prepared remarks), using ONLY the excerpts provided.
@@ -105,6 +120,8 @@ def route(message: str) -> str:
         return "directional"
     # ambiguous — let the model decide
     verdict = client.text_call(ROUTER_PROMPT, message).strip().lower()
+    if "mixed" in verdict:
+        return "mixed"
     return "directional" if "directional" in verdict else "question"
 
 
@@ -145,6 +162,10 @@ def latest_fiscal_quarter(ticker: str) -> str | None:
         if latest is None or doc["filed_datetime"] > latest["filed_datetime"]:
             latest = doc
     return calendar_quarter(latest["filing_date"]) if latest else None
+
+
+def _citations(hits: list[dict]) -> list[dict]:
+    return [{"chunk_id": h["chunk_id"], "section": h["section"]} for h in hits]
 
 
 def panel_reply(ticker: str, quarter: str | None, ip: str) -> dict | None:
@@ -188,23 +209,26 @@ def chat(req: ChatRequest, request: Request):
 
     if cached is not None:
         reply = {**cached, "session_id": session_id}
-    elif route(req.message) == "directional":
-        quarter = latest_fiscal_quarter(req.ticker)
-        reply = None
-        if req.mode == "multi":
-            reply = panel_reply(req.ticker, quarter, client_ip(request.headers, request.client.host if request.client else None))
-        if reply is None:  # single-agent mode, or the panel failed and we fell back
-            signal, _chunks = generate_signal(req.ticker, fiscal_quarter=quarter)
-            reply = {"type": "signal", "signal": signal.model_dump()}
-        reply["session_id"] = session_id
     else:
-        answer, hits = answer_question(req.ticker, req.message, history)
-        reply = {
-            "type": "answer",
-            "session_id": session_id,
-            "text": answer,
-            "citations": [{"chunk_id": h["chunk_id"], "section": h["section"]} for h in hits],
-        }
+        kind = route(req.message)
+        ip = client_ip(request.headers, request.client.host if request.client else None)
+        reply = None
+        if kind == "directional" or (kind == "mixed" and req.mode == "multi"):
+            quarter = latest_fiscal_quarter(req.ticker)
+            if req.mode == "multi":
+                reply = panel_reply(req.ticker, quarter, ip)
+            if reply is None and kind == "directional":  # single-agent mode, or the panel failed
+                signal, _chunks = generate_signal(req.ticker, fiscal_quarter=quarter)
+                reply = {"type": "signal", "signal": signal.model_dump()}
+            if reply is not None and kind == "mixed":
+                # A decision tied to a specific event: also answer that event directly,
+                # so the panel card never ignores what was actually asked.
+                text, hits = answer_question(req.ticker, req.message, history)
+                reply["direct_answer"] = {"text": text, "citations": _citations(hits)}
+        if reply is None:  # a plain question, a mixed ask in single mode, or the panel failed
+            text, hits = answer_question(req.ticker, req.message, history)
+            reply = {"type": "answer", "text": text, "citations": _citations(hits)}
+        reply["session_id"] = session_id
 
     if cached is None:
         reply_cache.put(cache_key, {k: v for k, v in reply.items() if k != "session_id"})

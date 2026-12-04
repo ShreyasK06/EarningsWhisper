@@ -88,6 +88,7 @@ function AssistantBody({ entry, onOpenEvidence, evidence, isWideViewport, onClos
         signal={payload.signal}
         panel={payload.panel}
         panelSource={payload.panel_source}
+        directAnswer={payload.direct_answer}
         onOpenEvidence={onOpenEvidence}
         evidence={evidence}
         isWideViewport={isWideViewport}

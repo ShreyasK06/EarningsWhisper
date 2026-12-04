@@ -16,13 +16,10 @@ export const DIRECTIONAL_TRIGGERS = [
  * cheap keyword pass. Returns "signal" if any trigger substring is present
  * (case-insensitive), otherwise "lookup".
  */
-// Mirrors FAST_PATH_MAX_WORDS in api/main.py: longer messages usually carry a
-// specific premise ("...after the hearings") and are judged by the backend's
-// model router, so they are predicted as lookups here.
-const FAST_PATH_MAX_WORDS = 8;
-
+// A prediction only: the backend's model router makes the real call (it also
+// handles longer messages with a specific premise), and the resolved entry is
+// always labeled from the actual response type.
 export function predictMode(text) {
   const lowered = String(text ?? "").toLowerCase();
-  const short = lowered.split(/\s+/).filter(Boolean).length <= FAST_PATH_MAX_WORDS;
-  return short && DIRECTIONAL_TRIGGERS.some((t) => lowered.includes(t)) ? "signal" : "lookup";
+  return DIRECTIONAL_TRIGGERS.some((t) => lowered.includes(t)) ? "signal" : "lookup";
 }
