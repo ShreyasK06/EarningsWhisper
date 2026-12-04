@@ -64,7 +64,7 @@ def panel_client(monkeypatch):
         state["single"] += 1
         return SIG, []
 
-    monkeypatch.setattr(m, "route", lambda msg: "directional" if "buy" in msg else "question")
+    monkeypatch.setattr(m, "route", lambda msg: "mixed" if "hearing" in msg else ("directional" if "buy" in msg else "question"))
     monkeypatch.setattr(m, "latest_fiscal_quarter", lambda t: "2026Q2")
     monkeypatch.setattr(m, "run_panel", fake_run_panel)
     monkeypatch.setattr(m, "generate_signal", fake_single)
@@ -132,3 +132,24 @@ def test_panel_and_single_replies_are_cached_separately(panel_client):
     assert r["panel_source"] == "live"
     post(c, m, "should I buy?", mode="multi")
     assert st["live"] == 1  # the repeat panel ask came from cache
+
+
+def test_mixed_ask_in_panel_mode_runs_the_agents_and_answers_the_specific_question(panel_client):
+    c, st, m = panel_client
+    r = post(c, m, "what happens to the stock after the recent hearings?").json()
+    assert r["type"] == "signal" and r["panel_source"] == "live" and r["panel"]["agents"]
+    assert r["direct_answer"]["text"] == "ans" and r["direct_answer"]["citations"][0]["chunk_id"] == "c1"
+    assert st["live"] == 1 and st["single"] == 0
+
+
+def test_mixed_ask_in_single_mode_is_just_a_direct_answer(panel_client):
+    c, st, m = panel_client
+    r = post(c, m, "what happens to the stock after the recent hearings?", mode="single").json()
+    assert r["type"] == "answer" and "panel" not in r and st["live"] == 0 and st["single"] == 0
+
+
+def test_mixed_ask_falls_back_to_a_direct_answer_when_the_panel_fails(panel_client):
+    c, st, m = panel_client
+    st["fail"] = True
+    r = post(c, m, "what happens to the stock after the recent hearings?").json()
+    assert r["type"] == "answer" and "panel" not in r

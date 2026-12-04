@@ -23,9 +23,12 @@ export const API_HOST = (() => {
 })();
 export const IS_LOCAL_API = /^(localhost|127\.0\.0\.1)(:|$)/.test(API_HOST);
 
-const CHAT_TIMEOUT_MS = 45000; // signal generation runs a full hybrid sweep — genuinely slow
-const PANEL_TIMEOUT_MS = 240000; // live agent panel: ~60-90s, plus a possible cold start
-const TICKERS_TIMEOUT_MS = 8000;
+// The hosted backend scales to zero when idle. Waking it takes up to a minute or
+// two (it loads the retrieval models), so every limit must outlast a cold start
+// or the first visit after an idle period looks broken.
+const CHAT_TIMEOUT_MS = 180000; // cold start + a full retrieval/generation pass
+const PANEL_TIMEOUT_MS = 300000; // live agent panel (~60-90s) plus a possible cold start; matches Cloud Run's request limit
+const TICKERS_TIMEOUT_MS = 150000;
 
 export class ApiError extends Error {
   constructor(reason, message, status = null, statusText = null) {
