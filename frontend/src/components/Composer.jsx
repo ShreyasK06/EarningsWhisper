@@ -8,7 +8,14 @@ import { predictMode } from "../lib/mode";
 
 const MAX_HEIGHT_REM = 9.5;
 
-export default function Composer({ onSend, disabled, loading, ticker }) {
+export default function Composer({
+  onSend,
+  disabled,
+  loading,
+  ticker,
+  panelMode = false,
+  onPanelModeChange,
+}) {
   const [text, setText] = useState("");
   const textareaRef = useRef(null);
 
@@ -91,8 +98,25 @@ export default function Composer({ onSend, disabled, loading, ticker }) {
 
       <div className="composer__meta">
         <span className={`composer__mode-chip t-micro composer__mode-chip--${mode}`}>
-          {mode === "signal" ? "EXPECTING A SIGNAL · ~10S" : "GROUNDED LOOKUP"}
+          {mode === "signal"
+            ? panelMode
+              ? "EXPECTING A SIGNAL · AGENT PANEL"
+              : "EXPECTING A SIGNAL · ~10S"
+            : "GROUNDED LOOKUP"}
         </span>
+        {onPanelModeChange && (
+          <button
+            type="button"
+            className={`composer__panel-toggle t-micro${panelMode ? " is-on" : ""}`}
+            role="switch"
+            aria-checked={panelMode}
+            title="Decision questions are answered by an optimist, a pessimist and a market expert, checked by a skeptic and decided by a supervisor. Other questions always use the single agent."
+            onClick={() => onPanelModeChange(!panelMode)}
+          >
+            <span className="composer__panel-dot" aria-hidden="true" />
+            AGENT PANEL FOR DECISIONS · {panelMode ? "ON" : "OFF"}
+          </button>
+        )}
         <span className="composer__hint t-micro">
           ENTER TO SEND · SHIFT+ENTER FOR A NEW LINE
         </span>

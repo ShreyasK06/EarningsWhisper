@@ -8,7 +8,7 @@ passed stage 1.
 """
 import re
 
-from src.agents.schemas import Argument, ClaimAudit, LLMVerdicts, SkepticReport
+from src.agents.schemas import Argument, ClaimAudit, LLMVerdicts, MarketView, SkepticReport
 from src.generation.llm_client import get_client
 
 OVERLAP_THRESHOLD = 0.9
@@ -45,10 +45,16 @@ class SkepticAgent:
         self.backend = backend
         self.use_llm = use_llm
 
-    def audit(self, bull: Argument, bear: Argument, chunks: list[dict]) -> SkepticReport:
+    def audit(self, bull: Argument, bear: Argument, chunks: list[dict],
+              market: MarketView | None = None) -> SkepticReport:
+        """Audit every cited quote. `market`, when given, is audited the same
+        way (its price points are not quotes and are not checked here)."""
         by_id = {c["chunk_id"]: c["text"] for c in chunks}
+        sides = {"bull": bull, "bear": bear}
+        if market is not None:
+            sides["market"] = market
         audits: list[ClaimAudit] = []
-        for side, arg in (("bull", bull), ("bear", bear)):
+        for side, arg in sides.items():
             for i, claim in enumerate(arg.claims):
                 text = by_id.get(claim.chunk_id)
                 audits.append(ClaimAudit(
@@ -57,14 +63,13 @@ class SkepticAgent:
                     span_found=text is not None and span_in_chunk(claim.text, text),
                 ))
         if self.use_llm:
-            self._llm_pass(bull, bear, audits)
+            self._llm_pass(sides, audits)
         return SkepticReport(audits=audits)
 
-    def _llm_pass(self, bull: Argument, bear: Argument, audits: list[ClaimAudit]) -> None:
+    def _llm_pass(self, args: dict, audits: list[ClaimAudit]) -> None:
         pending = [a for a in audits if a.chunk_exists and a.span_found]
         if not pending:
             return
-        args = {"bull": bull, "bear": bear}
         lines = []
         for a in pending:
             arg = args[a.side]
