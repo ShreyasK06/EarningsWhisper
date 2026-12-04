@@ -196,6 +196,20 @@ uvicorn api.main:app --reload --port 8000
 cd frontend && npm install && npm run dev
 ```
 
+### Hosting the backend (Google Cloud Run)
+
+Hugging Face now charges for Docker Spaces, so the free-tier route is Cloud Run (needs a Google Cloud billing account; a demo stays inside the free tier). `gcloud auth login`, then `export PROJECT_ID=... ANTHROPIC_API_KEY=...` and `bash scripts/deploy_cloud_run.sh`. It stores the key in Secret Manager, deploys from the `Dockerfile` with 2 GiB of memory, scale-to-zero and at most 2 instances, and prints the service URL. Set `BILLING_ACCOUNT=...` to also create a $5 budget alert. Then follow step 3 below to point the frontend at the URL.
+
+### Hosting the backend (Hugging Face Spaces, requires PRO)
+
+The frontend on GitHub Pages can talk to a hosted backend instead of `localhost:8000`.
+
+1. Create a Hugging Face write token and a fresh Anthropic key with a small spend limit set in the Anthropic Console (the in-app cap resets whenever the Space restarts, so the Console limit is the real backstop).
+2. `export HF_TOKEN=... ANTHROPIC_API_KEY=...` then `python scripts/deploy_hf_space.py` (add `--dry-run` first to see what uploads). It creates a public Docker Space from the repo's `Dockerfile`, uploads the pre-built Qdrant index (about 17 MB), and stores the key as a Space secret.
+3. Set `VITE_API_BASE=https://<hf-user>-earnings-whisper-api.hf.space` in `frontend/.env.production` and push; the Pages workflow rebuilds the frontend against it.
+
+`api/guards.py` protects the public endpoint: 20 uncached requests per IP per hour, a 300-request daily cap across everyone, repeated questions served from a cache (free), 500-character messages, and at most 1,000 in-memory sessions. Tune with `RATE_LIMIT_PER_IP`, `RATE_LIMIT_WINDOW_SECONDS` and `RATE_LIMIT_DAILY_CAP`. The first request after the Space sleeps is slow while it reloads the models.
+
 ### Deployment
 
 `.github/workflows/deploy-pages.yml` builds `frontend/` and deploys it to GitHub Pages on every push to `main` that touches `frontend/`. The build's `base` path (`vite.config.js`) and the Firebase web config it's built with (`frontend/.env.production` -- non-secret, see "What requires manual setup" in the design spec linked above) are both fixed to this repo's Pages URL. Only the frontend ships this way; the backend and Qdrant index stay local (see "Live demo" above for what that means in practice).

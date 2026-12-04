@@ -8,6 +8,7 @@ import { useState } from "react";
 import { companyName } from "../lib/format.js";
 import { ACCENTS, useTheme } from "../lib/useTheme.js";
 import Icon from "./Icon.jsx";
+import { API_HOST } from "../api.js";
 
 const STATUS_COPY = {
   online: "API ONLINE",
@@ -159,7 +160,7 @@ export default function SideRail({
           />
           <span className="rail__status-label t-micro">{STATUS_COPY[status]}</span>
         </div>
-        <div className="rail__status-host t-micro">localhost:8000</div>
+        <div className="rail__status-host t-micro">{API_HOST}</div>
         {status === "offline" && (
           <button type="button" className="rail__retry t-micro" onClick={onRetryConnect}>
             Retry

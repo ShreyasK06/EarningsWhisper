@@ -4,11 +4,14 @@
 // "Oops", no exclamation marks.
 
 import Icon from "./Icon";
+import { API_HOST, IS_LOCAL_API } from "../api.js";
 
 const REASON_COPY = {
   network: {
     heading: "Couldn't reach the API.",
-    body: "The request to localhost:8000 failed. The backend may not be running.",
+    body: IS_LOCAL_API
+      ? `The request to ${API_HOST} failed. The backend may not be running.`
+      : `The request to ${API_HOST} failed. The hosted backend may be starting up; retry in a few seconds.`,
   },
   timeout: {
     heading: "No response after 45 seconds.",
@@ -29,8 +32,12 @@ export default function FailureEntry({ reason, message, retryText, onRetry }) {
     <div className="failure">
       <p className="failure__heading t-ui">{heading}</p>
       <p className="failure__body t-body-sm">{body}</p>
-      <p className="failure__command-label t-micro">START THE BACKEND</p>
-      <pre className="failure__command t-micro">uvicorn api.main:app --reload</pre>
+      {IS_LOCAL_API && (
+        <>
+          <p className="failure__command-label t-micro">START THE BACKEND</p>
+          <pre className="failure__command t-micro">uvicorn api.main:app --reload</pre>
+        </>
+      )}
       <button type="button" className="failure__retry t-ui" onClick={() => onRetry?.(retryText)}>
         <Icon name="retry" size={14} />
         <span>Retry</span>
