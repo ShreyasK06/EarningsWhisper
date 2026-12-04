@@ -196,7 +196,11 @@ uvicorn api.main:app --reload --port 8000
 cd frontend && npm install && npm run dev
 ```
 
-### Hosting the backend (Hugging Face Spaces)
+### Hosting the backend (Google Cloud Run)
+
+Hugging Face now charges for Docker Spaces, so the free-tier route is Cloud Run (needs a Google Cloud billing account; a demo stays inside the free tier). `gcloud auth login`, then `export PROJECT_ID=... ANTHROPIC_API_KEY=...` and `bash scripts/deploy_cloud_run.sh`. It stores the key in Secret Manager, deploys from the `Dockerfile` with 2 GiB of memory, scale-to-zero and at most 2 instances, and prints the service URL. Set `BILLING_ACCOUNT=...` to also create a $5 budget alert. Then follow step 3 below to point the frontend at the URL.
+
+### Hosting the backend (Hugging Face Spaces, requires PRO)
 
 The frontend on GitHub Pages can talk to a hosted backend instead of `localhost:8000`.
 

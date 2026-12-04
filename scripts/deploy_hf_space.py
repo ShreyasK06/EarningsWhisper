@@ -73,8 +73,11 @@ def main():
         return
 
     token, key = os.environ.get("HF_TOKEN"), os.environ.get("ANTHROPIC_API_KEY")
-    if not token or not key:
-        sys.exit("set HF_TOKEN and ANTHROPIC_API_KEY in the environment first")
+    if not token:
+        sys.exit("set HF_TOKEN in the environment first")
+    if not key:
+        print("note: ANTHROPIC_API_KEY not set; deploying without it. /chat will fail until you add "
+              "it as a Space secret (Space settings -> Variables and secrets).")
 
     from huggingface_hub import CommitOperationAdd, HfApi
 
@@ -85,7 +88,8 @@ def main():
     ops = [CommitOperationAdd("README.md", SPACE_README.encode())]
     ops += [CommitOperationAdd(str(f), str(ROOT / f)) for f in files]
     api.create_commit(repo_id, ops, repo_type="space", commit_message="Deploy backend")
-    api.add_space_secret(repo_id, "ANTHROPIC_API_KEY", key)
+    if key:
+        api.add_space_secret(repo_id, "ANTHROPIC_API_KEY", key)
     for k, v in VARIABLES.items():
         api.add_space_variable(repo_id, k, v)
     print(f"deployed: https://huggingface.co/spaces/{repo_id}")
