@@ -435,13 +435,11 @@ body::before {
    to a static text label under reduced motion; that per-component fallback
    is implemented where each animation lives (see plan §2.6, §4.2).
    ========================================================================== */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+/* Motion is off for everyone, not only when the OS asks for reduced motion. */
+*,
+*::before,
+*::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
 }

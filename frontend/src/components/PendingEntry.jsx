@@ -18,23 +18,9 @@ const SIGNAL_STEPS = [
 const REASSURANCE_AT_MS = 12000;
 const TICK_MS = 1000;
 
+// Motion is off app-wide, so the pending state always uses its static label.
 function useReducedMotion() {
-  const getMatch = () =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      : false;
-
-  const [reduced, setReduced] = useState(getMatch);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const handleChange = (event) => setReduced(event.matches);
-    mq.addEventListener("change", handleChange);
-    return () => mq.removeEventListener("change", handleChange);
-  }, []);
-
-  return reduced;
+  return true;
 }
 
 // `startedAt` must already be a resolved timestamp by the time it reaches
