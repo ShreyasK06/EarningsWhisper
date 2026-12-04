@@ -13,6 +13,16 @@
 // when VITE_API_BASE isn't set.
 const BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8000";
 
+// Shown in the UI so copy never claims "localhost" for a hosted backend.
+export const API_HOST = (() => {
+  try {
+    return new URL(BASE).host;
+  } catch {
+    return BASE;
+  }
+})();
+export const IS_LOCAL_API = /^(localhost|127\.0\.0\.1)(:|$)/.test(API_HOST);
+
 const CHAT_TIMEOUT_MS = 45000; // signal generation runs a full hybrid sweep — genuinely slow
 const TICKERS_TIMEOUT_MS = 8000;
 
