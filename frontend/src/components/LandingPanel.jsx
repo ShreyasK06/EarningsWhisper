@@ -7,6 +7,7 @@
 import { companyName, dateline } from "../lib/format.js";
 import { useSpotlight } from "../lib/useSpotlight.js";
 import Icon from "./Icon.jsx";
+import { API_HOST, IS_LOCAL_API } from "../api.js";
 
 // Computed once at module load, not per render — the dateline only needs
 // day-level precision and this keeps LandingPanel a pure render function.
@@ -97,8 +98,14 @@ export default function LandingPanel({ ticker, tickers, onUsePrompt, offline, on
       {offline && (
         <div className="landing__offline-notice landing__animate" style={{ "--i": nextIndex() }}>
           <p className="t-body-sm">
-            The API at localhost:8000 isn&apos;t responding. Start it with{" "}
-            <code>uvicorn api.main:app --reload</code>, then retry.
+            The API at {API_HOST} isn&apos;t responding.{" "}
+            {IS_LOCAL_API ? (
+              <>
+                Start it with <code>uvicorn api.main:app --reload</code>, then retry.
+              </>
+            ) : (
+              "The hosted backend may be starting up; retry in a few seconds."
+            )}
           </p>
           <button type="button" className="landing__retry t-ui" onClick={onRetryConnect}>
             Retry connection
