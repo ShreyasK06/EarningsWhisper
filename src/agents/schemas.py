@@ -18,7 +18,7 @@ class Argument(BaseModel):
 class ClaimAudit(BaseModel):
     """Skeptic verdict on a single cited claim."""
 
-    side: Literal["bull", "bear"]
+    side: Literal["bull", "bear", "market"]
     index: int
     chunk_id: str
     chunk_exists: bool
@@ -32,7 +32,7 @@ class ClaimAudit(BaseModel):
 
 
 class LLMVerdict(BaseModel):
-    side: Literal["bull", "bear"]
+    side: Literal["bull", "bear", "market"]
     index: int
     supports: bool
     reason: str = ""
@@ -54,6 +54,18 @@ class SkepticReport(BaseModel):
         return sum(a.verified for a in mine) / len(mine) if mine else 0.0
 
 
+class MarketView(BaseModel):
+    """The market expert's read: what the stock's own price action says about
+    expectations going into the filing, plus any filing quotes that bear on
+    what may already be priced in."""
+
+    view: Literal["bullish", "bearish", "neutral"]
+    thesis: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    price_points: list[str] = Field(default_factory=list)  # facts taken from the price data
+    claims: list[SupportingClaim] = Field(default_factory=list)  # optional verbatim filing quotes
+
+
 class DebateTrace(BaseModel):
     """Everything the debate produced, kept for evaluation and the UI."""
 
@@ -67,3 +79,11 @@ class DebateTrace(BaseModel):
     bear_rebuttal: Argument | None = None
     skeptic: SkepticReport
     signal: Signal
+
+
+class PanelTrace(DebateTrace):
+    """Debate trace plus the market expert and the price data it read. The
+    optimist is `bull` and the pessimist is `bear`."""
+
+    market: MarketView | None = None
+    price_context: dict | None = None

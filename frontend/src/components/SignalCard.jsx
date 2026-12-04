@@ -6,6 +6,7 @@ import { useState } from "react";
 import ConfidenceMeter from "./ConfidenceMeter";
 import EvidenceRow from "./EvidenceRow";
 import EvidencePanel from "./EvidencePanel";
+import DebateLog from "./DebateLog";
 import { clamp01, clockTime, dateline, truncate } from "../lib/format";
 import { useSpotlight } from "../lib/useSpotlight";
 import { useCountUp } from "../lib/useCountUp";
@@ -33,6 +34,8 @@ function safeNow() {
 
 export default function SignalCard({
   signal,
+  panel,
+  panelSource,
   onOpenEvidence,
   evidence,
   isWideViewport,
@@ -140,6 +143,8 @@ export default function SignalCard({
           <p className="signal-card__evidence-empty t-body-sm">—</p>
         )}
       </div>
+
+      {panel && <DebateLog panel={panel} source={panelSource} />}
 
       <div className="signal-card__footer t-micro">MODEL OUTPUT · NOT INVESTMENT ADVICE</div>
     </div>
