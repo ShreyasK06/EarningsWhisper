@@ -12,6 +12,8 @@ from collections import OrderedDict, deque
 PER_IP_LIMIT = int(os.getenv("RATE_LIMIT_PER_IP", "20"))  # requests per window
 WINDOW_SECONDS = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "3600"))
 DAILY_CAP = int(os.getenv("RATE_LIMIT_DAILY_CAP", "300"))  # requests per day, all clients
+PANEL_PER_IP = int(os.getenv("RATE_LIMIT_PANEL_PER_IP", "5"))  # live multi-agent runs per window
+PANEL_DAILY_CAP = int(os.getenv("RATE_LIMIT_PANEL_DAILY_CAP", "60"))
 MAX_MESSAGE_CHARS = 500
 MAX_SESSIONS = 1000
 MAX_CACHE = 500
