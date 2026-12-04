@@ -38,8 +38,7 @@
   color: var(--accent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .boot {
-    display: none;
-  }
+/* The boot intro is purely animated; with motion off it is skipped. */
+.boot {
+  display: none;
 }

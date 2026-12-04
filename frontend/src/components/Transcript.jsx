@@ -31,7 +31,7 @@ export default function Transcript({
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     if (distanceFromBottom > AUTO_SCROLL_THRESHOLD_PX) return;
 
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
   }, [entries]);
 
   if (!Array.isArray(entries) || entries.length === 0) {

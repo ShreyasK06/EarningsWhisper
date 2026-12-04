@@ -56,10 +56,36 @@ class ChatRequest(BaseModel):
 
 
 ROUTER_PROMPT = """Classify the user's message as exactly one word:
-"directional" — if they're asking whether a stock will go up/down, for an
-  outlook, a buy/sell take, or a signal/prediction
-"question" — anything else (asking what was said, why, details, comparisons)
+"directional" — ONLY a generic ask for a buy/sell take, outlook, signal or
+  prediction on the stock, with no specific event, topic or condition attached
+  ("should I buy this?", "what's the outlook?", "is it bullish?")
+"question" — everything else. That includes any message that names a specific
+  event, news item, topic or condition ("what will happen after the hearings?",
+  "is it a buy given the tariff refund?", "how will rates affect it?"), and any
+  ask for what was said, why, details or comparisons: those need a direct
+  answer to the specific thing asked, not a generic signal.
 Respond with only the single word."""
+
+# A generic buy/sell ask is short. Longer messages usually carry a specific
+# premise ("...after the recent hearings"), so they go to the model router.
+FAST_PATH_MAX_WORDS = 8
+
+QA_SYSTEM = """You answer questions about one company's earnings filings (press releases and
+prepared remarks), using ONLY the excerpts provided.
+
+- Answer the question that was asked, directly, in your first sentence.
+- Cite the chunk_ids you used in brackets, like [AAPL_2026Q3_PreparedRemarks_000].
+- If the question is about something the excerpts do not cover (news, hearings,
+  legal or regulatory events, outside developments, or a forecast the company did
+  not give), say so in one plain sentence and say you cannot predict it. Then
+  mention a filing fact ONLY if it genuinely bears on the question (a stated
+  risk, guidance, a related disclosure). If nothing bears on it, stop there.
+  Never pad the answer with unrelated facts, and never speculate about outside events.
+- If the excerpts cover the question only in part, give the part they cover and
+  name what is missing.
+- Pin down time: fiscal quarters differ across excerpts, so name the quarter
+  each figure belongs to.
+- This is not investment advice. Keep it short."""
 
 DIRECTIONAL_TRIGGERS = [
     "going to go up", "going to go down", "will it go up",
@@ -75,11 +101,31 @@ def route(message: str) -> str:
     # was management's outlook on margins?" is ordinary Q&A, not a buy/sell
     # ask), so a bare-word trigger misrouted them into a directional call.
     lowered = message.lower()
-    if any(t in lowered for t in DIRECTIONAL_TRIGGERS):
+    if len(lowered.split()) <= FAST_PATH_MAX_WORDS and any(t in lowered for t in DIRECTIONAL_TRIGGERS):
         return "directional"
     # ambiguous — let the model decide
     verdict = client.text_call(ROUTER_PROMPT, message).strip().lower()
     return "directional" if "directional" in verdict else "question"
+
+
+def earlier_questions(history: list[dict], limit: int = 3) -> list[str]:
+    """The user's previous questions in this session (excluding the current one,
+    which is already the last history entry)."""
+    prior = [m["content"] for m in history[:-1] if m.get("role") == "user" and isinstance(m.get("content"), str)]
+    return prior[-limit:]
+
+
+def answer_question(ticker: str, message: str, history: list[dict]) -> tuple[str, list[dict]]:
+    """Grounded Q&A. A short follow-up ("and last quarter?") is searched together
+    with the previous question so it keeps its topic, and the earlier questions
+    are shown to the model so it can resolve what the follow-up refers to."""
+    earlier = earlier_questions(history)
+    query = f"{earlier[-1]} {message}" if earlier and len(message.split()) < 6 else message
+    hits = reranked_search(query, k=8, ticker=ticker)
+    context = "\n\n".join(f"[{h['chunk_id']}] {h['text']}" for h in hits)
+    convo = ("EARLIER QUESTIONS IN THIS CONVERSATION:\n" + "\n".join(f"- {q}" for q in earlier) + "\n\n") if earlier else ""
+    answer = client.text_call(QA_SYSTEM, f"COMPANY: {ticker}\n\nEXCERPTS:\n{context}\n\n{convo}QUESTION:\n{message}")
+    return answer, hits
 
 
 def latest_fiscal_quarter(ticker: str) -> str | None:
@@ -152,13 +198,7 @@ def chat(req: ChatRequest, request: Request):
             reply = {"type": "signal", "signal": signal.model_dump()}
         reply["session_id"] = session_id
     else:
-        hits = reranked_search(req.message, k=5, ticker=req.ticker)
-        context = "\n\n".join(f"[{h['chunk_id']}] {h['text']}" for h in hits)
-        answer = client.text_call(
-            "Answer the question using ONLY the excerpts. Cite chunk_ids you used in brackets. "
-            "If the excerpts don't cover it, say so plainly.",
-            f"EXCERPTS:\n{context}\n\nQUESTION:\n{req.message}",
-        )
+        answer, hits = answer_question(req.ticker, req.message, history)
         reply = {
             "type": "answer",
             "session_id": session_id,
