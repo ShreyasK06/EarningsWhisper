@@ -24,6 +24,7 @@ export const API_HOST = (() => {
 export const IS_LOCAL_API = /^(localhost|127\.0\.0\.1)(:|$)/.test(API_HOST);
 
 const CHAT_TIMEOUT_MS = 45000; // signal generation runs a full hybrid sweep — genuinely slow
+const PANEL_TIMEOUT_MS = 240000; // live agent panel: ~60-90s, plus a possible cold start
 const TICKERS_TIMEOUT_MS = 8000;
 
 export class ApiError extends Error {
@@ -82,11 +83,13 @@ async function requestJson(url, { method = "GET", body, timeoutMs, signal } = {}
 }
 
 // Response body (the raw /chat reply) passes through completely untouched.
-export async function sendMessage(sessionId, ticker, message, signal) {
+// mode "multi" asks the backend for the agent panel on decision-type asks;
+// a live panel run takes about a minute, so it gets a longer timeout.
+export async function sendMessage(sessionId, ticker, message, signal, mode = "single") {
   return requestJson(`${BASE}/chat`, {
     method: "POST",
-    body: { session_id: sessionId, ticker, message },
-    timeoutMs: CHAT_TIMEOUT_MS,
+    body: { session_id: sessionId, ticker, message, mode },
+    timeoutMs: mode === "multi" ? PANEL_TIMEOUT_MS : CHAT_TIMEOUT_MS,
     signal,
   });
 }

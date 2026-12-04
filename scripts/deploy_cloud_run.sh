@@ -39,7 +39,7 @@ gcloud secrets add-iam-policy-binding ANTHROPIC_API_KEY \
 
 echo "Building and deploying (first build takes several minutes)..."
 gcloud run deploy "$SERVICE" --source . --region "$REGION" \
-  --memory 2Gi --cpu 1 --min-instances 0 --max-instances 2 --concurrency 4 --timeout 120 \
+  --memory 2Gi --cpu 1 --min-instances 0 --max-instances 2 --concurrency 4 --timeout 300 \
   --allow-unauthenticated \
   --set-env-vars "LLM_BACKEND=claude,CLAUDE_MODEL=claude-haiku-5-5,CLAUDE_EFFORT=low,ANTHROPIC_BUDGET_USD=3.0" \
   --set-secrets "ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest"
