@@ -7,6 +7,7 @@ import json
 import sys
 import uuid
 from pathlib import Path
+from typing import Literal
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -18,9 +19,12 @@ from pydantic import BaseModel
 
 import config
 from api.guards import (
-    MAX_MESSAGE_CHARS, MAX_SESSIONS, BoundedCache, RateLimited, RateLimiter, client_ip,
+    MAX_MESSAGE_CHARS, MAX_SESSIONS, PANEL_DAILY_CAP, PANEL_PER_IP, BoundedCache, RateLimited,
+    RateLimiter, client_ip,
 )
 from config import TICKERS
+from src.agents.orchestrator import run_panel
+from src.agents.panel_log import build_log, load_panel
 from src.generation.generate import generate_signal
 from src.generation.llm_client import get_client
 from src.ingestion.chunk import calendar_quarter
@@ -40,13 +44,15 @@ app.add_middleware(
 client = get_client()
 sessions: dict[str, list[dict]] = {}  # session_id -> message history, in-memory, capped at MAX_SESSIONS
 limiter = RateLimiter()
-reply_cache = BoundedCache()  # (ticker, normalized message) -> reply, so repeats cost nothing
+panel_limiter = RateLimiter(per_ip=PANEL_PER_IP, daily_cap=PANEL_DAILY_CAP)  # live multi-agent runs only
+reply_cache = BoundedCache()  # (ticker, normalized message, mode) -> reply, so repeats cost nothing
 
 
 class ChatRequest(BaseModel):
     session_id: str | None = None
     ticker: str
     message: str
+    mode: Literal["single", "multi"] = "single"  # "multi" = agent panel, for decision-type asks only
 
 
 ROUTER_PROMPT = """Classify the user's message as exactly one word:
@@ -95,6 +101,24 @@ def latest_fiscal_quarter(ticker: str) -> str | None:
     return calendar_quarter(latest["filing_date"]) if latest else None
 
 
+def panel_reply(ticker: str, quarter: str | None, ip: str) -> dict | None:
+    """Agent-panel reply: a precomputed run when we have one (free, instant),
+    otherwise a live run behind its own stricter rate limit. Returns None if
+    the live run fails, so the caller falls back to the single agent."""
+    pre = load_panel(ticker, quarter)
+    if pre is not None:
+        return {"type": "signal", "signal": pre["signal"], "panel": pre["log"], "panel_source": "precomputed"}
+    try:
+        panel_limiter.check(ip)
+    except RateLimited as e:
+        raise HTTPException(status_code=429, detail=str(e), headers={"Retry-After": str(e.retry_after)})
+    try:
+        signal, _chunks, trace = run_panel(ticker, quarter)
+    except Exception:
+        return None
+    return {"type": "signal", "signal": signal.model_dump(), "panel": build_log(trace), "panel_source": "live"}
+
+
 @app.post("/chat")
 def chat(req: ChatRequest, request: Request):
     if req.ticker not in TICKERS:
@@ -102,7 +126,7 @@ def chat(req: ChatRequest, request: Request):
     if not req.message.strip() or len(req.message) > MAX_MESSAGE_CHARS:
         raise HTTPException(status_code=400, detail=f"Message must be 1-{MAX_MESSAGE_CHARS} characters.")
 
-    cache_key = (req.ticker, " ".join(req.message.lower().split()))
+    cache_key = (req.ticker, " ".join(req.message.lower().split()), req.mode)
     cached = reply_cache.get(cache_key)
     if cached is None:  # only uncached requests can spend API credit
         try:
@@ -119,12 +143,14 @@ def chat(req: ChatRequest, request: Request):
     if cached is not None:
         reply = {**cached, "session_id": session_id}
     elif route(req.message) == "directional":
-        signal, _chunks = generate_signal(req.ticker, fiscal_quarter=latest_fiscal_quarter(req.ticker))
-        reply = {
-            "type": "signal",
-            "session_id": session_id,
-            "signal": signal.model_dump(),
-        }
+        quarter = latest_fiscal_quarter(req.ticker)
+        reply = None
+        if req.mode == "multi":
+            reply = panel_reply(req.ticker, quarter, client_ip(request.headers, request.client.host if request.client else None))
+        if reply is None:  # single-agent mode, or the panel failed and we fell back
+            signal, _chunks = generate_signal(req.ticker, fiscal_quarter=quarter)
+            reply = {"type": "signal", "signal": signal.model_dump()}
+        reply["session_id"] = session_id
     else:
         hits = reranked_search(req.message, k=5, ticker=req.ticker)
         context = "\n\n".join(f"[{h['chunk_id']}] {h['text']}" for h in hits)
