@@ -6,13 +6,9 @@ import { useEffect, useState } from "react";
 
 const LINES = ["EARNINGS WHISPER", "RESEARCH TERMINAL v0.3", "LOADING COVERAGE FEED..."];
 
+// Motion is off app-wide, so the boot intro is always skipped.
 function prefersReducedMotion() {
-  if (typeof window === "undefined" || !window.matchMedia) return false;
-  try {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
+  return true;
 }
 
 export default function BootSequence({ onDone }) {

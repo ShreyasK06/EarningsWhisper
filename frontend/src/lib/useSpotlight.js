@@ -6,7 +6,13 @@
 // Pass { tilt: true } to also drive a subtle 3D tilt via --rx/--ry (paired
 // with the .tilt utility in base.css) — reserved for the one surface that
 // wants that extra weight (SignalCard), not applied broadly.
+const MOTION_ENABLED = false;
+
 export function useSpotlight({ tilt = false, maxTilt = 4 } = {}) {
+  // Motion is off app-wide: no cursor-tracked glow or tilt. Returning
+  // undefined handlers means callers (SignalCard, LandingPanel) need no changes.
+  if (!MOTION_ENABLED) return { onMouseMove: undefined, onMouseLeave: undefined };
+
   function onMouseMove(event) {
     const el = event.currentTarget;
     const rect = el.getBoundingClientRect();
