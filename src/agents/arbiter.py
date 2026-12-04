@@ -3,7 +3,7 @@
 The arbiter only ever sees claims the skeptic verified, and its output is
 re-filtered so the final signal cannot cite anything unverified.
 """
-from src.agents.schemas import Argument, SkepticReport
+from src.agents.schemas import Argument, MarketView, SkepticReport
 from src.generation.llm_client import get_client
 from src.generation.schema import Signal, SupportingClaim
 
@@ -26,6 +26,25 @@ Rules:
 """
 
 
+MARKET_RULES = """
+- A MARKET EXPERT view is included. It speaks to expectations (what the stock
+  already reflects), not to the company's fundamentals. Use it to judge how
+  surprising the verified evidence is, not as a third fundamental argument. Its
+  price points are facts from price data, not filing quotes.
+- `reasoning` may state price context in plain words (for example that the
+  stock rose in the month before the release), but must still not mention the
+  debate, the panel, or any agent.
+"""
+
+
+def _render_market(market: MarketView, verified: list[SupportingClaim], rate: float) -> str:
+    points = "\n".join(f"  - {p}" for p in market.price_points) or "  (none)"
+    quotes = "\n".join(f'  - ({c.chunk_id} | {c.section}) "{c.text}"' for c in verified) or "  (none verified)"
+    audit = f", quote verification rate {rate:.0%}" if market.claims else ""
+    return (f"MARKET EXPERT view: {market.view} (confidence {market.confidence:.2f}{audit}): {market.thesis}\n"
+            f" price data relied on:\n{points}\n verified filing quotes:\n{quotes}")
+
+
 def _render(arg: Argument, verified: list[SupportingClaim], rate: float) -> str:
     ev = "\n".join(f'  - ({c.chunk_id} | {c.section}) "{c.text}"' for c in verified) or "  (none verified)"
     return (f"{arg.stance.upper()} thesis (confidence {arg.confidence:.2f}, "
@@ -36,21 +55,27 @@ class ArbiterAgent:
     def __init__(self, backend: str | None = None):
         self.backend = backend
 
-    def decide(self, ticker: str, bull: Argument, bear: Argument, report: SkepticReport) -> Signal:
+    def decide(self, ticker: str, bull: Argument, bear: Argument, report: SkepticReport,
+               market: MarketView | None = None) -> Signal:
         bull_v = report.verified_claims("bull", bull)
         bear_v = report.verified_claims("bear", bear)
-        pool = {(c.chunk_id, c.text): c for c in bull_v + bear_v}
+        market_v = report.verified_claims("market", market) if market is not None else []
+        pool = {(c.chunk_id, c.text): c for c in bull_v + bear_v + market_v}
         if not pool:
             raise ValueError(f"no verified evidence for {ticker}: every citation failed audit")
 
         prompt = (f"Ticker: {ticker}\n\n"
                   f"{_render(bull, bull_v, report.rate('bull'))}\n\n"
                   f"{_render(bear, bear_v, report.rate('bear'))}")
+        system = SYSTEM
+        if market is not None:
+            prompt += f"\n\n{_render_market(market, market_v, report.rate('market'))}"
+            system = SYSTEM + MARKET_RULES
         client = get_client(self.backend)
         schema = Signal.model_json_schema()
         last_err = None
         for _ in range(2):
-            raw = client.structured_call(SYSTEM, prompt, schema)
+            raw = client.structured_call(system, prompt, schema)
             raw["ticker"] = ticker
             try:
                 sig = Signal(**raw)
